@@ -10,10 +10,12 @@
     ],
     "homepage": "https://github.com/Trysac/u732-laravel-queue-insights",
     "require": {
-        "php": ">=8.4"
+        "php": ">=8.4",
+        "laravel/framework": ">=13,<14"
     },
     "require-dev": {
         "friendsofphp/php-cs-fixer": "^3.95",
+        "orchestra/testbench": ">=11,<12",
         "phpstan/phpstan": "^2.3",
         "phpstan/phpstan-phpunit": "^2.1",
         "phpstan/phpstan-strict-rules": "^2.1",

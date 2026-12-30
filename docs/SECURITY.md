@@ -1,27 +1,25 @@
-# Security notes
+# Security
 
-## Threat model
+## Threat Model
 
-`trysac/u732-laravel-queue-insights` is a pure library without I/O. The main risks are:
+Defended:
 
-- **Supply chain**: a compromised Composer package, plugin or CI action. Mitigation: standard
-  library only, every package pinned by the committed `composer.lock`, Composer plugins disabled
-  (`allow-plugins: false`), `composer audit` (Packagist security advisories) and OSV-Scanner over
-  `composer.lock` in the gates, Dependabot weekly updates, actions pinned by commit SHA, minimal
-  workflow permissions.
-- **Leaked secrets**: tokens committed by mistake. Mitigation: `gitleaks` runs in the local gates
-  and in CI; `.env` and `auth.json` files are never committed.
-- **Insecure code**: code evaluation, command injection, object injection through
-  `unserialize()`, disabled TLS verification. Mitigation: PHPStan at level max with the strict
-  rules, `declare(strict_types=1)` everywhere, and the factory's Semgrep rules
-  (`.semgrep/factory-rules.yml`, `nosemgrep` ignored); fix the code instead of silencing it.
-- **Untrusted input**: callers may pass hostile strings. Mitigation: validate input and throw
-  explicit, documented exceptions; never `unserialize()` untrusted data; never build a shell
-  command line from data.
+- The package reads only `uuid`, `createdAt` and `delay` from the job payload. The payload itself is never stored; only the job UUID, or the job ID when the UUID is empty, is persisted.
+- `job_uuid`, `job_class`, `queue` and `exception_class` are cut to 255 characters. `exception_message` is cut to 200 characters, and invalid UTF-8 is scrubbed with `mb_scrub` before storage.
+- Recording errors are caught: if the table is missing or the insert fails, the package logs one warning (`Failed to record queue job insight: ...`) and the job continues.
+- `Insights::prune(int $days)` deletes records with `created_at` older than the given number of days and throws `InvalidArgumentException` when the number is negative.
 
-## Publishing
+Not defended:
 
-Releases are git tags; publishing on Packagist needs an account linked to this repository, whose
-credentials are never stored in the repository.
+- Exception messages are stored verbatim up to 200 characters. If an application puts secrets into an exception message, those characters are stored.
+- The package does not redact, encrypt or authenticate the `queue_insights_jobs` table. Access control is whatever the application's database permissions provide.
+- The package does not limit how many records accumulate; retention depends on the application calling `prune()`.
+- An attempt whose worker is killed from outside leaves no record.
+- The package does not inspect the rest of the job payload or validate job payload contents beyond casting the numeric fields it reads.
 
-To report a vulnerability, see [SECURITY.md](../SECURITY.md).
+## Recommended Practices
+
+- Restrict access to the `queue_insights_jobs` table to trusted administrators.
+- Keep secrets out of exception messages; redact them in application code before throwing.
+- Schedule `Insights::prune(30)` or another retention period to limit stored records.
+- Monitor the warning log (`Failed to record queue job insight: ...`) if the table is unavailable or inserts fail.
